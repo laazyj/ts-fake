@@ -1,11 +1,11 @@
 # Releasing ts-fake
 
-This project uses git tags to trigger automated releases via GitHub Actions. When a tag matching `v*` is pushed, the [release workflow](.github/workflows/release.yml) runs all checks, publishes to npm (with provenance), and creates a GitHub Release.
+This project uses git tags to trigger automated releases via GitHub Actions. When a tag matching `v*` is pushed, the [release workflow](.github/workflows/release.yml) runs all checks and packs the tarball, publishes it to npm (with provenance), and creates a GitHub Release. These are separate jobs so that dependency and build code never runs with publishing credentials.
 
 ## Prerequisites
 
 - Permission to open and merge pull requests on `main`. Direct pushes to `main` are rejected by branch protection — CI and CodeQL must pass via a PR, so the release commit lands through a pull request.
-- Trusted Publishing configured on npmjs.com for the `ts-fake` package (linked to the `release.yml` workflow in the `laazyj/ts-fake` repo)
+- Trusted Publishing configured on npmjs.com for the `ts-fake` package (linked to the `release.yml` workflow and the `npm` environment in the `laazyj/ts-fake` repo)
 
 ## Release Steps
 
@@ -28,10 +28,11 @@ This project uses git tags to trigger automated releases via GitHub Actions. Whe
    git tag v<version>
    git push origin v<version>
    ```
-7. **Verify** the workflow completes on the [Actions tab](https://github.com/laazyj/ts-fake/actions).
+7. **Approve the publish job** if the `npm` environment has required reviewers: open the run on the [Actions tab](https://github.com/laazyj/ts-fake/actions) and choose **Review deployments**.
+8. **Verify** the workflow completes on the [Actions tab](https://github.com/laazyj/ts-fake/actions).
 
 ## Troubleshooting
 
-- **Publish fails**: check that Trusted Publishing is configured on npmjs.com for the `release.yml` workflow.
+- **Publish fails**: check that Trusted Publishing is configured on npmjs.com for the `release.yml` workflow and the `npm` environment.
 - **Tag already exists**: delete it locally and remotely (`git tag -d v<version> && git push origin :refs/tags/v<version>`), fix the issue, then re-tag and push.
 - **Tagged before the release commit reached `main`**: the workflow still publishes from the tag, but `main` won't reflect the release. The published tag already points at the correct tree, so do **not** re-publish — just land the release commit on `main` via its PR (merge, don't squash, so the tagged commit stays on `main`).
