@@ -1,0 +1,4 @@
+# Workflow changes can affect what gets published to npm, so they need a
+# maintainer's review. Only enforced while "Require review from Code Owners"
+# is enabled in the `main` ruleset.
+/.github/ @laazyj

@@ -4,14 +4,17 @@ on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
-  id-token: write
+# Each job opts in to exactly what it needs.
+permissions: {}
 
 jobs:
-  release:
+  # Runs all third-party code (dependency install scripts, build tooling,
+  # tests), so it must never hold a credential that can publish or write.
+  build:
+    name: Check and package
     runs-on: ubuntu-latest
-    environment: npm
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,10 +22,9 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # Never restore a cache into the job that publishes.
+          # Never restore a cache into the job that builds the release.
           package-manager-cache: false
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
       - run: npm ci
       - run: npm run prerelease
@@ -37,10 +39,67 @@ jobs:
           echo "Release notes for v$version:"
           cat release-notes.md
 
+      # `prerelease` has just built and checked `dist`.
+      - name: Pack the publishable tarball
+        run: mkdir -p pack && npm pack --pack-destination ./pack
+
+      # Retention covers the 30 days a deployment can wait for approval.
+      - name: Upload the tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-tarball
+          path: pack/*.tgz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 30
+
+  # The only job that can mint the npm Trusted Publishing token. No checkout,
+  # no install and no lifecycle scripts: it uploads the tarball and nothing
+  # else. The `npm` environment is where release approval is enforced.
+  publish:
+    name: Publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Download the packed tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-tarball
+          path: pack
+
       - name: Publish to npm
-        run: npm publish --provenance
+        run: npm publish ./pack/*.tgz --provenance --ignore-scripts
+
+  github-release:
+    name: Create GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md
